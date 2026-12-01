@@ -1,0 +1,107 @@
+# Workshop: midPoint 4.10 with the OpenFGA connector, and OpenFGA with the connector's model. Settings in .env.
+
+services:
+  openfga:
+    image: openfga/openfga:${OPENFGA_VERSION}
+    container_name: openfga
+    command: run
+    ports:
+      - "8090:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=openfga:8081"]
+      interval: 3s
+      timeout: 30s
+      retries: 10
+  openfga-store:
+    image: openfga/cli:${FGA_CLI_VERSION}
+    container_name: openfga-store
+    depends_on:
+      openfga:
+        condition: service_healthy
+    restart: "no"
+    command: store create --name midpoint --api-url http://openfga:8080 --model /model/model.dsl
+    volumes:
+      - ./openfga/model.dsl:/model/model.dsl:ro
+
+  midpoint-db:
+    image: postgres:17-alpine
+    container_name: midpoint-db
+    environment:
+      - POSTGRES_PASSWORD=midpoint
+      - POSTGRES_USER=midpoint
+      - POSTGRES_INITDB_ARGS=--lc-collate=en_US.utf8 --lc-ctype=en_US.utf8
+    volumes:
+      - midpoint_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U midpoint"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  midpoint-init:
+    image: evolveum/midpoint:${MIDPOINT_VERSION}-alpine
+    container_name: midpoint-init
+    depends_on:
+      midpoint-db:
+        condition: service_healthy
+    command: >
+      bash -c "
+      cd /opt/midpoint ;
+      bin/midpoint.sh init-native ;
+      bin/ninja.sh -B info >/dev/null 2>/tmp/ninja.log ;
+      grep -q ERROR /tmp/ninja.log && (
+      bin/ninja.sh run-sql --create --mode REPOSITORY ;
+      bin/ninja.sh run-sql --create --mode AUDIT
+      ) || echo 'Repository already initialized' ;
+      "
+    environment:
+      - MP_SET_midpoint_repository_jdbcUsername=midpoint
+      - MP_SET_midpoint_repository_jdbcPassword=midpoint
+      - MP_SET_midpoint_repository_jdbcUrl=jdbc:postgresql://midpoint-db:5432/midpoint
+      - MP_SET_midpoint_repository_database=postgresql
+      - MP_INIT_CFG=/opt/midpoint/var
+    volumes:
+      - midpoint_home:/opt/midpoint/var
+
+  midpoint:
+    build:
+      context: ./midpoint
+      args:
+        MIDPOINT_VERSION: ${MIDPOINT_VERSION}
+        CONNECTOR_VERSION: ${CONNECTOR_VERSION}
+        CONNECTOR_RELEASE_URL: ${CONNECTOR_RELEASE_URL}
+    image: midpoint-openfga-workshop/midpoint:${CONNECTOR_VERSION}
+    container_name: midpoint
+    depends_on:
+      midpoint-init:
+        condition: service_completed_successfully
+      openfga-store:
+        condition: service_completed_successfully
+    command: ["/opt/midpoint/bin/midpoint.sh", "container"]
+    ports:
+      - "8080:8080"
+    environment:
+      - MP_SET_midpoint_repository_jdbcUsername=midpoint
+      - MP_SET_midpoint_repository_jdbcPassword=midpoint
+      - MP_SET_midpoint_repository_jdbcUrl=jdbc:postgresql://midpoint-db:5432/midpoint
+      - MP_SET_midpoint_repository_database=postgresql
+      - MP_UNSET_midpoint_repository_hibernateHbm2ddl=1
+      - MP_SET_midpoint_administrator_initialPassword=${MIDPOINT_PASSWORD}
+      - MP_NO_ENV_COMPAT=1
+      - MP_ENTRY_POINT=/opt/midpoint-dirs-docker-entrypoint
+    volumes:
+      - midpoint_home:/opt/midpoint/var
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/midpoint/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  midpoint_db:
+  midpoint_home:
+
+# A fixed name, so that the CLI containers of the Makefile (docker run --network) can join it
+networks:
+  default:
+    name: ${WORKSHOP_NETWORK}

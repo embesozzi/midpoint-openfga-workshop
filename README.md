@@ -1,34 +1,54 @@
-# midPoint + OpenFGA workshop
+# Connecting IGA and FGA with midPoint and OpenFGA
 
-Hands-on workshop: govern fine-grained authorization in [OpenFGA](https://openfga.dev/) with identity governance in [midPoint](https://evolveum.com/midpoint/).
+A hands-on workshop exploring how Identity Governance and Administration (IGA) with [midPoint](https://evolveum.com/midpoint/) connects with Fine-Grained Authorization (FGA) using [OpenFGA](https://openfga.dev/).
 
-## Overview
+midPoint manages identities, roles, and organizational assignments throughout their lifecycle. OpenFGA evaluates access decisions based on relationships between users, roles, groups, and resources. Those relationships still need governance: who grants them, who reviews them, and who removes them when a person changes role or leaves.
 
-Fine-grained authorization platforms such as OpenFGA, based on Google's Zanzibar, decide whether a user may act on a resource from relationships: *anne is an assignee of the role catalog-admin*. Applications and APIs ask OpenFGA for those decisions at runtime. The relationships themselves still need governance: who grants them, on which policy, who reviews them, and who removes them when a person changes role or leaves.
+The integration connects these capabilities: identity assignments governed in midPoint are provisioned as relationship tuples in OpenFGA, keeping authorization aligned with changes in the identity lifecycle.
 
-In this workshop, midPoint is the source of truth for who should have which access. The [midPoint connector for OpenFGA](https://github.com/embesozzi/midpoint-connector-openfga) turns midPoint's role assignments and organization memberships into OpenFGA relationships, and reconciliation removes the ones midPoint did not grant.
+This workshop uses the TwoGenIdentity [midPoint OpenFGA Connector](https://github.com/embesozzi/midpoint-connector-openfga) to explore relationship provisioning, authorization checks, and reconciliation through a practical scenario.
+
+## What you will do
+
+1. Start midPoint and OpenFGA with three roles (`catalog-viewer`, `catalog-editor`, `catalog-admin`), one organization (`TwoGenIdentityLabs`), and two users (`anne` and `bob`).
+2. Assign a role and an organization in midPoint, and see the corresponding relationships appear in OpenFGA.
+3. Evaluate authorization decisions using OpenFGA.
+4. Change OpenFGA relationships outside midPoint and observe reconciliation.
+5. Unassign a role and verify that access is revoked in OpenFGA.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    midpoint["midPoint (IGA)<br/>Identity Governance<br/>Users · Roles · Organizations"]
-    connector["OpenFGA Connector<br/>Provisioning & Synchronization"]
-    openfga["OpenFGA (Authorization)<br/>Authorization Model<br/>Object Types & Relations<br/>Relationship Tuples"]
+    subgraph IGA["Identity Governance (IGA)"]
+        MP["midPoint"]
+        U["Users"]
+        R["Roles"]
+        O["Organizations"]
+        MP --- U
+        MP --- R
+        MP --- O
+    end
 
-    midpoint --> connector --> openfga
+    C["OpenFGA Connector"]
+
+    subgraph FGA["Fine-Grained Authorization (FGA)"]
+        F["OpenFGA"]
+        T["Relationship Tuples"]
+        M["Authorization Model"]
+        F --- T
+        F --- M
+    end
+
+    MP --> C
+    C --> F
 ```
 
-This workshop is part of [TwoGenIdentity](https://twogenidentity.com) Research, exploring how identity governance with midPoint and fine-grained authorization with OpenFGA can work together.
+midPoint governs identity assignments. The connector provisions and reconciles the corresponding relationships in OpenFGA, where they are evaluated to make authorization decisions.
 
-### What you will do
+## Authorization Model
 
-1. Start midPoint and OpenFGA, with the roles `catalog-viewer`, `catalog-editor`, `catalog-admin`, the organization `TwoGenIdentityLabs` and the users `anne` and `bob`.
-2. Assign a role and an organization in midPoint, and see the relationships appear in OpenFGA.
-3. Change OpenFGA behind midPoint's back, and watch reconciliation correct it.
-4. Unassign the role, and see the access revoked in OpenFGA.
-
-## Authorization model
-
-OpenFGA uses the connector's model ([openfga/model.dsl](openfga/model.dsl)):
+OpenFGA uses the authorization model defined in [`openfga/model.dsl`](openfga/model.dsl):
 
 ```
 model
@@ -51,41 +71,58 @@ type role
     define parent_group: [group]
 ```
 
-The workshop uses `role#assignee` and `organization#member`. OpenFGA also resolves inheritance: the assignees of a role include the assignees of its parent roles and the members of the groups that have the role.
+The workshop uses two main relationships:
 
-## Mapping
+- `role#assignee`: users assigned to a role.
+- `organization#member`: users belonging to an organization.
 
-midPoint imports the workshop's objects on start ([midpoint/post-initial-objects](midpoint/post-initial-objects)). Each object is identified in OpenFGA by its midPoint name:
+OpenFGA also resolves role inheritance. The assignees of a role include users assigned directly, users assigned to parent roles, and users belonging to groups associated with the role.
+
+## Identity and Relationship Mapping
+
+midPoint imports the workshop objects on startup from [`midpoint/post-initial-objects`](midpoint/post-initial-objects). Each object is identified in OpenFGA by its midPoint name. Only roles and organizations with the **OpenFGA Role** or **OpenFGA Organization** archetype are provisioned.
 
 | midPoint | OpenFGA |
 |---|---|
-| User `anne`, `bob` | `user:anne`, `user:bob` |
-| Role with the **OpenFGA Role** archetype: `catalog-viewer`, `catalog-editor`, `catalog-admin` | `role:catalog-viewer`, `role:catalog-editor`, `role:catalog-admin` |
-| Org with the **OpenFGA Organization** archetype: `TwoGenIdentityLabs` | `organization:TwoGenIdentityLabs` |
-| anne is assigned the role `catalog-admin` | `user:anne assignee role:catalog-admin` |
-| anne is a member of the org `TwoGenIdentityLabs` | `user:anne member organization:TwoGenIdentityLabs` |
+| Users `anne`, `bob` | `user:anne`, `user:bob` |
+| Roles `catalog-viewer`, `catalog-editor`, `catalog-admin` (OpenFGA Role archetype) | `role:catalog-viewer`, `role:catalog-editor`, `role:catalog-admin` |
+| Organization `TwoGenIdentityLabs` (OpenFGA Organization archetype) | `organization:TwoGenIdentityLabs` |
+| User `anne` assigned role `catalog-admin` | `user:anne assignee role:catalog-admin` |
+| User `anne` member of `TwoGenIdentityLabs` | `user:anne member organization:TwoGenIdentityLabs` |
 
-midPoint owns these relationships: reconciliation removes the ones it did not grant.
+midPoint is the source of truth for these relationships: reconciliation removes the ones it did not grant.
 
 ## Requirements
 
-Docker, `make` and `jq`. The workshop uses a release of the connector (`CONNECTOR_VERSION` in [.env](.env)). Its midPoint resource and archetypes ([midpoint/post-initial-objects](midpoint/post-initial-objects)) and OpenFGA model ([openfga/model.dsl](openfga/model.dsl)) are copies of the connector's `config`, with `allowFullSearch` enabled so that the workshop can reconcile the whole resource.
+- Docker
+- Docker Compose
+- `make`
+- `jq`
 
-## 1. Start midPoint and OpenFGA
+The workshop uses a released version of the connector, configured through `CONNECTOR_VERSION` in [`.env`](.env). The midPoint resource and archetypes ([`midpoint/post-initial-objects`](midpoint/post-initial-objects)) and the OpenFGA authorization model ([`openfga/model.dsl`](openfga/model.dsl)) are based on the connector's configuration. The workshop enables `allowFullSearch` so that the connector can reconcile the complete resource.
+
+## Hands-on Workshop
+
+The steps use `make` commands, which run [midpoint-cli](https://gitlab.com/alcibiade/midpoint-cli) and the [OpenFGA CLI](https://github.com/openfga/cli) to keep the lab simple. You can do the midPoint steps in the midPoint console as well: for example, open the user `anne` and add the role on her **Assignments** tab.
+
+To follow the connector's operations during the exercises, run `make mp-logs` in another terminal once the workshop is up.
+
+### 1. Start midPoint and OpenFGA
 
 ```shell
 make up
 ```
 
-midPoint: http://localhost:8080/midpoint (`administrator` / `Secret.123`). OpenFGA: http://localhost:8090.
+- **midPoint:** http://localhost:8080/midpoint (username `administrator`, password `Secret.123`)
+- **OpenFGA:** http://localhost:8090
 
-## 2. Assign a role in midPoint
+### 2. Assign a role in midPoint
 
 ```shell
 make mp-assign USER_NAME=anne ROLE_NAME=catalog-admin
 ```
 
-## 3. Check it in OpenFGA
+### 3. Verify the relationship in OpenFGA
 
 ```shell
 make openfga-tuples
@@ -95,7 +132,7 @@ make openfga-check USER_NAME=anne ROLE_NAME=catalog-admin
 # user:anne assignee role:catalog-admin: allowed
 ```
 
-## 4. Assign an organization
+### 4. Assign an organization
 
 ```shell
 make mp-assign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
@@ -103,29 +140,33 @@ make openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
 # user:anne member organization:TwoGenIdentityLabs: allowed
 ```
 
-## 5. Reconcile a change made outside midPoint
+### 5. Reconcile an external change
 
 ```shell
 make reconcile USER_NAME=anne ROLE_NAME=catalog-editor
-# user:anne assignee role:catalog-editor is written in OpenFGA, then removed by midPoint
+# user:anne assignee role:catalog-editor is written in OpenFGA, then removed by reconciliation
 ```
 
-## 6. Unassign and stop
+Because the relationship was not granted through midPoint, reconciliation removes it from OpenFGA: midPoint remains the source of truth for governed assignments.
+
+### 6. Revoke access
 
 ```shell
 make mp-unassign USER_NAME=anne ROLE_NAME=catalog-admin
 make openfga-check USER_NAME=anne ROLE_NAME=catalog-admin
 # user:anne assignee role:catalog-admin: denied
-
-make down
 ```
 
-To follow what the connector does, run `make mp-logs` in another terminal.
+### 7. Stop the workshop
+
+```shell
+make down
+```
 
 ## Considerations
 
 > [!CAUTION]
-> This workshop is a demo, for learning and evaluation only: it is not a production setup. For the connector, see its [considerations](https://github.com/embesozzi/midpoint-connector-openfga#considerations).
+> This workshop is a demonstration for learning and evaluation only. It is not a production deployment. For the connector's limitations and deployment considerations, see its [considerations](https://github.com/embesozzi/midpoint-connector-openfga#considerations).
 
 ## License
 

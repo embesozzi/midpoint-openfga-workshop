@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Workshop user, without roles: make mp-assign USER_NAME=anne ROLE_NAME=catalog-admin -->
+<user xmlns="http://midpoint.evolveum.com/xml/ns/public/common/common-3"
+      oid="7d5c2b0e-0000-4000-8000-000000000401">
+    <name>anne</name>
+    <givenName>Anne</givenName>
+    <familyName>Smith</familyName>
+    <fullName>Anne Smith</fullName>
+</user>
