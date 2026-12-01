@@ -1,4 +1,4 @@
-# Connecting IGA and FGA with midPoint and OpenFGA
+# Identity Governance and Fine-Grained Authorization with midPoint and OpenFGA
 
 A hands-on workshop exploring how Identity Governance and Administration (IGA) with [midPoint](https://evolveum.com/midpoint/) connects with Fine-Grained Authorization (FGA) using [OpenFGA](https://openfga.dev/).
 
