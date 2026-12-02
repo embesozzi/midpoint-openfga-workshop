@@ -57,28 +57,42 @@ openfga-check: ## Check in OpenFGA whether the user has the role or org: USER_NA
 	@$(FGA_CLI) query check --store-id $(STORE_ID) user:$(USER_NAME) $(OPENFGA_RELATION) \
 	  | jq -r '"user:$(USER_NAME) $(OPENFGA_RELATION): \(if .allowed then "allowed" else "denied" end)"'
 
-.PHONY: reconcile
-reconcile: ## Write a tuple directly in OpenFGA, then reconcile in midPoint: USER_NAME=anne ROLE_NAME=catalog-editor, or ORG_NAME=<org>
-	@echo "Writing user:$(USER_NAME) $(OPENFGA_RELATION) directly in OpenFGA"
+.PHONY: openfga-write
+openfga-write: ## Write a tuple directly in OpenFGA, outside midPoint: USER_NAME=anne ROLE_NAME=catalog-editor, or ORG_NAME=<org>
 	@$(FGA_CLI) tuple write --store-id $(STORE_ID) --on-duplicate ignore user:$(USER_NAME) $(OPENFGA_RELATION) >/dev/null
-	@echo "OpenFGA tuples before reconciliation:"
-	@$(MAKE) -s openfga-tuples
-	@echo "Reconciling the OpenFGA resource in midPoint..."
+	@echo "Wrote user:$(USER_NAME) $(OPENFGA_RELATION) directly in OpenFGA"
+
+.PHONY: reconcile
+reconcile: ## Reconcile the OpenFGA resource in midPoint: removes the tuples midPoint did not grant
 	@$(MIDPOINT_CLI) resource reconcile OpenFGA >/dev/null 2>&1
-	@echo "OpenFGA tuples after reconciliation:"
-	@$(MAKE) -s openfga-tuples
+	@echo "Reconciled the OpenFGA resource in midPoint"
 
 .PHONY: test
-test: ## Smoke test against the running workshop: the README steps, checked in OpenFGA
-	$(MAKE) -s mp-assign USER_NAME=anne ROLE_NAME=catalog-admin
-	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-admin | grep ': allowed'
+test: ## Smoke test against the running workshop: the README scenarios, checked in OpenFGA
+	@# Scenario 1: Anne joins the catalog team
+	$(MAKE) -s mp-assign USER_NAME=anne ROLE_NAME=catalog-viewer
 	$(MAKE) -s mp-assign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
+	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-viewer | grep ': allowed'
 	$(MAKE) -s openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs | grep ': allowed'
-	$(MAKE) -s reconcile USER_NAME=anne ROLE_NAME=catalog-editor
+	@# Scenario 2: access granted directly in OpenFGA is removed by reconciliation
+	$(MAKE) -s openfga-write USER_NAME=anne ROLE_NAME=catalog-editor
+	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-editor | grep ': allowed'
+	$(MAKE) -s reconcile
 	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-editor | grep ': denied'
-	$(MAKE) -s mp-unassign USER_NAME=anne ROLE_NAME=catalog-admin
+	@# Scenario 3: Bob gets the functional role catalog-manager
+	$(MAKE) -s openfga-tuples | grep 'role:catalog-manager parent role:catalog-editor'
+	$(MAKE) -s mp-assign USER_NAME=bob ROLE_NAME=catalog-manager
+	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-manager | grep ': allowed'
+	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-editor | grep ': allowed'
+	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-viewer | grep ': allowed'
+	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-admin | grep ': denied'
+	@# Scenario 4: Anne leaves the catalog team
+	$(MAKE) -s mp-unassign USER_NAME=anne ROLE_NAME=catalog-viewer
 	$(MAKE) -s mp-unassign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
-	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-admin | grep ': denied'
+	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-viewer | grep ': denied'
+	$(MAKE) -s openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs | grep ': denied'
+	@# Leave bob as he started, so that the test can run again
+	$(MAKE) -s mp-unassign USER_NAME=bob ROLE_NAME=catalog-manager
 
 .PHONY: help
 help:
