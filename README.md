@@ -10,11 +10,12 @@ This workshop uses the TwoGenIdentity [midPoint OpenFGA Connector](https://githu
 
 ## What you will do
 
-1. Start midPoint and OpenFGA with three roles (`catalog-viewer`, `catalog-editor`, `catalog-admin`), one organization (`TwoGenIdentityLabs`), and two users (`anne` and `bob`).
-2. Assign a role and an organization in midPoint, and see the corresponding relationships appear in OpenFGA.
-3. Evaluate authorization decisions using OpenFGA.
-4. Change OpenFGA relationships outside midPoint and observe reconciliation.
-5. Unassign a role and verify that access is revoked in OpenFGA.
+Start midPoint and OpenFGA with three roles (`catalog-viewer`, `catalog-editor`, `catalog-admin`), a functional role (`catalog-manager`) that includes `catalog-viewer` and `catalog-editor`, one organization (`TwoGenIdentityLabs`), and two users (`anne` and `bob`). Then run four scenarios:
+
+1. **Join a team:** midPoint provisions Anne's role and organization to OpenFGA.
+2. **Access granted outside governance:** reconciliation removes a relationship written directly in OpenFGA.
+3. **Functional role:** midPoint assigns Bob one role, and OpenFGA resolves the roles it includes.
+4. **Leave a team:** midPoint revokes Anne's access in OpenFGA.
 
 ## Architecture
 
@@ -85,9 +86,10 @@ midPoint imports the workshop objects on startup from [`midpoint/post-initial-ob
 | midPoint | OpenFGA |
 |---|---|
 | Users `anne`, `bob` | `user:anne`, `user:bob` |
-| Roles `catalog-viewer`, `catalog-editor`, `catalog-admin` (OpenFGA Role archetype) | `role:catalog-viewer`, `role:catalog-editor`, `role:catalog-admin` |
+| Roles `catalog-viewer`, `catalog-editor`, `catalog-admin`, `catalog-manager` (OpenFGA Role archetype) | `role:catalog-viewer`, `role:catalog-editor`, `role:catalog-admin`, `role:catalog-manager` |
+| Roles `catalog-viewer` and `catalog-editor` assigned the role `catalog-manager` (role hierarchy) | `role:catalog-manager parent role:catalog-viewer`, `role:catalog-manager parent role:catalog-editor` |
 | Organization `TwoGenIdentityLabs` (OpenFGA Organization archetype) | `organization:TwoGenIdentityLabs` |
-| User `anne` assigned role `catalog-admin` | `user:anne assignee role:catalog-admin` |
+| User `anne` assigned role `catalog-viewer` | `user:anne assignee role:catalog-viewer` |
 | User `anne` member of `TwoGenIdentityLabs` | `user:anne member organization:TwoGenIdentityLabs` |
 
 midPoint is the source of truth for these relationships: reconciliation removes the ones it did not grant.
@@ -103,11 +105,9 @@ The workshop uses a released version of the connector, configured through `CONNE
 
 ## Hands-on Workshop
 
-The steps use `make` commands, which run [midpoint-cli](https://gitlab.com/alcibiade/midpoint-cli) and the [OpenFGA CLI](https://github.com/openfga/cli) to keep the lab simple. You can do the midPoint steps in the midPoint console as well: for example, open the user `anne` and add the role on her **Assignments** tab.
+The scenarios use `make` commands, which run [midpoint-cli](https://gitlab.com/alcibiade/midpoint-cli) and the [OpenFGA CLI](https://github.com/openfga/cli) to keep the lab simple. You can do the midPoint steps in the midPoint console as well: for example, open the user `anne` and add the role on her **Assignments** tab.
 
-To follow the connector's operations during the exercises, run `make mp-logs` in another terminal once the workshop is up.
-
-### 1. Start midPoint and OpenFGA
+### Start the workshop
 
 ```shell
 make up
@@ -116,48 +116,181 @@ make up
 - **midPoint:** http://localhost:8080/midpoint (username `administrator`, password `Secret.123`)
 - **OpenFGA:** http://localhost:8090
 
-### 2. Assign a role in midPoint
+To follow the connector's operations during the scenarios, run `make mp-logs` in another terminal. The role hierarchy is written while midPoint imports the workshop objects, before the connector's logging is enabled; the changes you make afterwards appear in the log.
+
+### Scenarios
+
+Run the scenarios in order: scenario 2 uses Anne's access from scenario 1, and scenario 4 revokes it.
+
+<details>
+<summary><b>Scenario 1: Join a team and provision access</b>: OpenFGA allows Anne as catalog-viewer</summary>
+
+**Business context**
+
+Anne joins the catalog team. She needs to view the catalog, with the `catalog-viewer` role, and membership in the `TwoGenIdentityLabs` organization.
+
+**Execute**
+
+Assign the role and the organization in midPoint:
 
 ```shell
-make mp-assign USER_NAME=anne ROLE_NAME=catalog-admin
+make mp-assign USER_NAME=anne ROLE_NAME=catalog-viewer
+make mp-assign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
 ```
 
-### 3. Verify the relationship in OpenFGA
+**Verify**
+
+```shell
+make openfga-check USER_NAME=anne ROLE_NAME=catalog-viewer
+make openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
+```
+
+**Expected result**
+
+```text
+user:anne assignee role:catalog-viewer: allowed
+user:anne member organization:TwoGenIdentityLabs: allowed
+```
+
+midPoint wrote both relationship tuples in OpenFGA; nobody changed OpenFGA by hand. `make openfga-tuples` lists them.
+
+**What this demonstrates:** midPoint is the governance authority: its role assignments and organization memberships become OpenFGA relationships.
+
+</details>
+
+<details>
+<summary><b>Scenario 2: Access granted outside governance</b>: reconciliation removes it from OpenFGA</summary>
+
+**Business context**
+
+An application administrator bypasses the governance process and grants Anne `catalog-editor` directly in OpenFGA. midPoint never assigned or approved that access.
+
+**Execute and verify**
+
+1. Grant the access directly in OpenFGA:
+
+   ```shell
+   make openfga-write USER_NAME=anne ROLE_NAME=catalog-editor
+   ```
+
+2. Check it:
+
+   ```shell
+   make openfga-check USER_NAME=anne ROLE_NAME=catalog-editor
+   ```
+
+   ```text
+   user:anne assignee role:catalog-editor: allowed
+   ```
+
+3. Reconcile the OpenFGA resource in midPoint:
+
+   ```shell
+   make reconcile
+   ```
+
+4. Check it again:
+
+   ```shell
+   make openfga-check USER_NAME=anne ROLE_NAME=catalog-editor
+   ```
+
+**Expected result**
+
+```text
+user:anne assignee role:catalog-editor: denied
+```
+
+Reconciliation removed the relationship midPoint did not grant. Anne keeps `catalog-viewer`, which midPoint granted in scenario 1.
+
+**What this demonstrates:** reconciliation enforces governance: midPoint is the source of truth, and relationships that do not match its assignments are removed.
+
+</details>
+
+<details>
+<summary><b>Scenario 3: Functional role and inherited access</b>: OpenFGA resolves the roles catalog-manager includes</summary>
+
+**Business context**
+
+Bob becomes catalog manager. Instead of assigning him several roles, the organization assigns him one functional role: `catalog-manager`, which includes `catalog-viewer` and `catalog-editor`.
+
+The hierarchy is already in place: in midPoint, `catalog-viewer` and `catalog-editor` are assigned `catalog-manager`, and OpenFGA has the `parent` relationships:
 
 ```shell
 make openfga-tuples
-# user:anne assignee role:catalog-admin
-
-make openfga-check USER_NAME=anne ROLE_NAME=catalog-admin
-# user:anne assignee role:catalog-admin: allowed
+# role:catalog-manager parent role:catalog-editor
+# role:catalog-manager parent role:catalog-viewer
 ```
 
-### 4. Assign an organization
+**Execute**
+
+Assign only the functional role to Bob in midPoint:
 
 ```shell
-make mp-assign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
+make mp-assign USER_NAME=bob ROLE_NAME=catalog-manager
+```
+
+**Verify**
+
+```shell
+make openfga-check USER_NAME=bob ROLE_NAME=catalog-manager
+make openfga-check USER_NAME=bob ROLE_NAME=catalog-editor
+make openfga-check USER_NAME=bob ROLE_NAME=catalog-viewer
+make openfga-check USER_NAME=bob ROLE_NAME=catalog-admin
+```
+
+**Expected result**
+
+```text
+user:bob assignee role:catalog-manager: allowed
+user:bob assignee role:catalog-editor: allowed
+user:bob assignee role:catalog-viewer: allowed
+user:bob assignee role:catalog-admin: denied
+```
+
+midPoint wrote one tuple for Bob (`user:bob assignee role:catalog-manager`); OpenFGA resolves `catalog-editor` and `catalog-viewer` through the hierarchy. In midPoint, Bob has `catalog-manager` only.
+
+**What this demonstrates:** midPoint governs the functional role assignment, and OpenFGA evaluates the inherited access.
+
+</details>
+
+<details>
+<summary><b>Scenario 4: Leave a team and revoke access</b>: OpenFGA denies Anne</summary>
+
+**Business context**
+
+Anne leaves the catalog team. Her role and her organization membership must be revoked.
+
+**Execute**
+
+Unassign the role and the organization in midPoint:
+
+```shell
+make mp-unassign USER_NAME=anne ROLE_NAME=catalog-viewer
+make mp-unassign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
+```
+
+**Verify**
+
+```shell
+make openfga-check USER_NAME=anne ROLE_NAME=catalog-viewer
 make openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
-# user:anne member organization:TwoGenIdentityLabs: allowed
 ```
 
-### 5. Reconcile an external change
+**Expected result**
 
-```shell
-make reconcile USER_NAME=anne ROLE_NAME=catalog-editor
-# user:anne assignee role:catalog-editor is written in OpenFGA, then removed by reconciliation
+```text
+user:anne assignee role:catalog-viewer: denied
+user:anne member organization:TwoGenIdentityLabs: denied
 ```
 
-Because the relationship was not granted through midPoint, reconciliation removes it from OpenFGA: midPoint remains the source of truth for governed assignments.
+midPoint removed both relationship tuples from OpenFGA.
 
-### 6. Revoke access
+**What this demonstrates:** identity lifecycle changes in midPoint reach fine-grained authorization: access is revoked as soon as it is no longer assigned.
 
-```shell
-make mp-unassign USER_NAME=anne ROLE_NAME=catalog-admin
-make openfga-check USER_NAME=anne ROLE_NAME=catalog-admin
-# user:anne assignee role:catalog-admin: denied
-```
+</details>
 
-### 7. Stop the workshop
+### Clean up
 
 ```shell
 make down
