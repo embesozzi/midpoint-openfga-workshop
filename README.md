@@ -1,6 +1,6 @@
 # Identity Governance and Fine-Grained Authorization with midPoint and OpenFGA
 
-A hands-on workshop exploring how Identity Governance and Administration (IGA) with [midPoint](https://evolveum.com/midpoint/) connects with Fine-Grained Authorization (FGA) using [OpenFGA](https://openfga.dev/).
+A hands-on workshop exploring how Identity Governance and Administration (IGA) with Evolveum [midPoint](https://evolveum.com/midpoint/) connects with Fine-Grained Authorization (FGA) using [OpenFGA](https://openfga.dev/).
 
 midPoint manages identities, roles, and organizational assignments throughout their lifecycle. OpenFGA evaluates access decisions based on relationships between users, roles, groups, and resources. Those relationships still need governance: who grants them, who reviews them, and who removes them when a person changes role or leaves.
 
@@ -81,7 +81,7 @@ OpenFGA also resolves role inheritance. The assignees of a role include users as
 
 ## Identity and Relationship Mapping
 
-midPoint imports the workshop objects on startup from [`midpoint/post-initial-objects`](midpoint/post-initial-objects). Each object is identified in OpenFGA by its midPoint name. Only roles and organizations with the **OpenFGA Role** or **OpenFGA Organization** archetype are provisioned.
+midPoint imports the workshop objects on startup. Each object is identified in OpenFGA by its midPoint name. Only roles and organizations with the **OpenFGA Role** or **OpenFGA Organization** archetype are provisioned.
 
 | midPoint | OpenFGA |
 |---|---|
@@ -101,11 +101,11 @@ midPoint is the source of truth for these relationships: reconciliation removes 
 - `make`
 - `jq`
 
-The workshop uses a released version of the connector, configured through `CONNECTOR_VERSION` in [`.env`](.env). The midPoint resource and archetypes ([`midpoint/post-initial-objects`](midpoint/post-initial-objects)) and the OpenFGA authorization model ([`openfga/model.dsl`](openfga/model.dsl)) are based on the connector's configuration. The workshop enables `allowFullSearch` so that the connector can reconcile the complete resource.
+The workshop uses a released version of the connector, configured through `CONNECTOR_VERSION` in [`.env`](.env).
 
 ## Hands-on Workshop
 
-The scenarios use `make` commands, which run [midpoint-cli](https://gitlab.com/alcibiade/midpoint-cli) and the [OpenFGA CLI](https://github.com/openfga/cli) to keep the lab simple. You can do the midPoint steps in the midPoint console as well: for example, open the user `anne` and add the role on her **Assignments** tab.
+The scenarios use `make` commands, which run `midPoint CLI` and the `OpenFGA CLI` to keep the lab simple. You can do the midPoint steps in the midPoint console as well: for example, open the user `anne` and add the role on her **Assignments** tab.
 
 ### Start the workshop
 
