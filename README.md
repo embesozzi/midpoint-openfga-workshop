@@ -122,6 +122,66 @@ To follow the connector's operations during the scenarios, run `make mp-logs` in
 
 Run the scenarios in order: scenario 2 uses Anne's access from scenario 1, and scenario 4 revokes it.
 
+#### Target state
+
+After scenario 3, before Anne leaves in scenario 4, midPoint and OpenFGA hold the same relationships.
+
+**In midPoint (IGA):** assignments. A role assigned the role `catalog-manager` becomes part of it.
+
+```mermaid
+flowchart LR
+    ANNE["Anne"]
+    BOB["Bob"]
+    ORG["TwoGenIdentityLabs"]
+    MANAGER["catalog-manager"]
+    EDITOR["catalog-editor"]
+    VIEWER["catalog-viewer"]
+    ADMIN["catalog-admin"]
+
+    ANNE -->|assigned| VIEWER
+    ANNE -->|member| ORG
+    BOB -->|assigned| MANAGER
+    EDITOR -->|assigned| MANAGER
+    VIEWER -->|assigned| MANAGER
+
+    classDef user fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef role fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef org fill:#fef3c7,stroke:#d97706,color:#78350f
+    class ANNE,BOB user
+    class MANAGER,EDITOR,VIEWER,ADMIN role
+    class ORG org
+```
+
+**In OpenFGA (FGA):** tuples, read as `<user> <relation> <object>`. The dotted lines are not stored: OpenFGA derives them through `parent` when it checks.
+
+```mermaid
+flowchart LR
+    ANNE["user:anne"]
+    BOB["user:bob"]
+    ORG["organization:TwoGenIdentityLabs"]
+    MANAGER["role:catalog-manager"]
+    EDITOR["role:catalog-editor"]
+    VIEWER["role:catalog-viewer"]
+    ADMIN["role:catalog-admin"]
+
+    ANNE -->|assignee| VIEWER
+    ANNE -->|member| ORG
+    BOB -->|assignee| MANAGER
+    MANAGER -->|parent| EDITOR
+    MANAGER -->|parent| VIEWER
+    BOB -.->|assignee, inherited| EDITOR
+    BOB -.->|assignee, inherited| VIEWER
+
+    classDef user fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef role fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef org fill:#fef3c7,stroke:#d97706,color:#78350f
+    class ANNE,BOB user
+    class MANAGER,EDITOR,VIEWER,ADMIN role
+    class ORG org
+```
+
+Nobody holds `role:catalog-admin`, so OpenFGA denies it to both. The `catalog-editor` tuple written directly in OpenFGA in scenario 2 is not there: reconciliation removed it.
+
 <details>
 <summary><b>Scenario 1: Join a team and provision access</b>: OpenFGA allows Anne as catalog-viewer</summary>
 
