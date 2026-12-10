@@ -10,12 +10,13 @@ This workshop uses the TwoGenIdentity [midPoint OpenFGA Connector](https://githu
 
 ## What you will do
 
-Start midPoint and OpenFGA with three roles (`catalog-viewer`, `catalog-editor`, `catalog-admin`), a functional role (`catalog-manager`) that includes `catalog-viewer` and `catalog-editor`, one organization (`TwoGenIdentityLabs`), and two users (`anne` and `bob`). Then run four scenarios:
+Start midPoint and OpenFGA with three roles (`catalog-viewer`, `catalog-editor`, `catalog-admin`), a functional role (`catalog-manager`) that includes `catalog-viewer` and `catalog-editor`, one organization (`TwoGenIdentityLabs`) managed by `carol`, and three users (`anne`, `bob` and `carol`). Then run five scenarios:
 
 1. **Join a team:** midPoint provisions Anne's role and organization to OpenFGA.
 2. **Access granted outside governance:** reconciliation removes a relationship written directly in OpenFGA.
 3. **Functional role:** midPoint assigns Bob one role, and OpenFGA resolves the roles it includes.
-4. **Leave a team:** midPoint revokes Anne's access in OpenFGA.
+4. **Organization manager:** midPoint's manager of an organization is its manager in OpenFGA.
+5. **Leave a team:** midPoint revokes Anne's access in OpenFGA.
 
 ## Architecture
 
@@ -64,6 +65,7 @@ type group
 type organization
   relations
     define member: [user]
+    define manager: [user]
 
 type role
   relations
@@ -72,10 +74,11 @@ type role
     define parent_group: [group]
 ```
 
-The workshop uses two main relationships:
+The workshop uses three main relationships:
 
 - `role#assignee`: users assigned to a role.
 - `organization#member`: users belonging to an organization.
+- `organization#manager`: users managing an organization.
 
 OpenFGA also resolves role inheritance. The assignees of a role include users assigned directly, users assigned to parent roles, and users belonging to groups associated with the role.
 
@@ -85,12 +88,13 @@ midPoint imports the workshop objects on startup. Each object is identified in O
 
 | midPoint | OpenFGA |
 |---|---|
-| Users `anne`, `bob` | `user:anne`, `user:bob` |
+| Users `anne`, `bob`, `carol` | `user:anne`, `user:bob`, `user:carol` |
 | Roles `catalog-viewer`, `catalog-editor`, `catalog-admin`, `catalog-manager` (OpenFGA Role archetype) | `role:catalog-viewer`, `role:catalog-editor`, `role:catalog-admin`, `role:catalog-manager` |
 | Roles `catalog-viewer` and `catalog-editor` assigned the role `catalog-manager` (role hierarchy) | `role:catalog-manager parent role:catalog-viewer`, `role:catalog-manager parent role:catalog-editor` |
 | Organization `TwoGenIdentityLabs` (OpenFGA Organization archetype) | `organization:TwoGenIdentityLabs` |
 | User `anne` assigned role `catalog-viewer` | `user:anne assignee role:catalog-viewer` |
 | User `anne` member of `TwoGenIdentityLabs` | `user:anne member organization:TwoGenIdentityLabs` |
+| User `carol` manager of `TwoGenIdentityLabs` (relation `org:manager`) | `user:carol manager organization:TwoGenIdentityLabs`, and `member` too |
 
 midPoint is the source of truth for these relationships: reconciliation removes the ones it did not grant.
 
@@ -120,11 +124,11 @@ To follow the connector's operations during the scenarios, run `make mp-logs` in
 
 ### Scenarios
 
-Run the scenarios in order: scenario 2 uses Anne's access from scenario 1, and scenario 4 revokes it.
+Run the scenarios in order: scenario 2 uses Anne's access from scenario 1, and scenario 5 revokes it.
 
 #### Target state
 
-After scenario 3, before Anne leaves in scenario 4, midPoint and OpenFGA hold the same relationships.
+After scenario 4, before Anne leaves in scenario 5, midPoint and OpenFGA hold the same relationships.
 
 **In midPoint (IGA):** assignments. A role assigned the role `catalog-manager` becomes part of it.
 
@@ -132,6 +136,7 @@ After scenario 3, before Anne leaves in scenario 4, midPoint and OpenFGA hold th
 flowchart LR
     ANNE["Anne"]
     BOB["Bob"]
+    CAROL["Carol"]
     ORG["TwoGenIdentityLabs"]
     MANAGER["catalog-manager"]
     EDITOR["catalog-editor"]
@@ -140,6 +145,7 @@ flowchart LR
 
     ANNE -->|assigned| VIEWER
     ANNE -->|member| ORG
+    CAROL -->|manager| ORG
     BOB -->|assigned| MANAGER
     EDITOR -->|assigned| MANAGER
     VIEWER -->|assigned| MANAGER
@@ -147,7 +153,7 @@ flowchart LR
     classDef user fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef role fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef org fill:#fef3c7,stroke:#d97706,color:#78350f
-    class ANNE,BOB user
+    class ANNE,BOB,CAROL user
     class MANAGER,EDITOR,VIEWER,ADMIN role
     class ORG org
 ```
@@ -158,6 +164,7 @@ flowchart LR
 flowchart LR
     ANNE["user:anne"]
     BOB["user:bob"]
+    CAROL["user:carol"]
     ORG["organization:TwoGenIdentityLabs"]
     MANAGER["role:catalog-manager"]
     EDITOR["role:catalog-editor"]
@@ -166,6 +173,7 @@ flowchart LR
 
     ANNE -->|assignee| VIEWER
     ANNE -->|member| ORG
+    CAROL -->|member, manager| ORG
     BOB -->|assignee| MANAGER
     MANAGER -->|parent| EDITOR
     MANAGER -->|parent| VIEWER
@@ -175,12 +183,12 @@ flowchart LR
     classDef user fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef role fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef org fill:#fef3c7,stroke:#d97706,color:#78350f
-    class ANNE,BOB user
+    class ANNE,BOB,CAROL user
     class MANAGER,EDITOR,VIEWER,ADMIN role
     class ORG org
 ```
 
-Nobody holds `role:catalog-admin`, so OpenFGA denies it to both. The `catalog-editor` tuple written directly in OpenFGA in scenario 2 is not there: reconciliation removed it.
+Nobody holds `role:catalog-admin`, so OpenFGA denies it to everyone. The `catalog-editor` tuple written directly in OpenFGA in scenario 2 is not there: reconciliation removed it.
 
 <details>
 <summary><b>Scenario 1: Join a team and provision access</b>: OpenFGA allows Anne as catalog-viewer</summary>
@@ -315,7 +323,38 @@ midPoint wrote one tuple for Bob (`user:bob assignee role:catalog-manager`); Ope
 </details>
 
 <details>
-<summary><b>Scenario 4: Leave a team and revoke access</b>: OpenFGA denies Anne</summary>
+<summary><b>Scenario 4: Organization manager</b>: OpenFGA allows Carol as manager of TwoGenIdentityLabs</summary>
+
+**Business context**
+
+Carol manages the `TwoGenIdentityLabs` organization. Applications need to know who manages it, for example to let her administer it, while members such as Anne must not get that access.
+
+In midPoint, Carol is already assigned to `TwoGenIdentityLabs` with the relation **Manager** (`org:manager`). In the console: user `carol`, **Assignments** tab.
+
+**Verify**
+
+```shell
+make openfga-check USER_NAME=carol ORG_NAME=TwoGenIdentityLabs ORG_RELATION=manager
+make openfga-check USER_NAME=carol ORG_NAME=TwoGenIdentityLabs
+make openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs ORG_RELATION=manager
+```
+
+**Expected result**
+
+```text
+user:carol manager organization:TwoGenIdentityLabs: allowed
+user:carol member organization:TwoGenIdentityLabs: allowed
+user:anne manager organization:TwoGenIdentityLabs: denied
+```
+
+midPoint wrote `manager` for Carol, and `member` as well, since a manager is also a member in midPoint. Anne is only a member.
+
+**What this demonstrates:** midPoint's organization relations reach OpenFGA: who manages an organization is governed in midPoint and checked in OpenFGA.
+
+</details>
+
+<details>
+<summary><b>Scenario 5: Leave a team and revoke access</b>: OpenFGA denies Anne</summary>
 
 **Business context**
 
