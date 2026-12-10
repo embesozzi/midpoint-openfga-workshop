@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Imported after the org (510 > 501): her assignment needs the org to exist. Workshop user, manager of TwoGenIdentityLabs (relation org:manager): user:carol member and manager organization:TwoGenIdentityLabs -->
+<user xmlns="http://midpoint.evolveum.com/xml/ns/public/common/common-3"
+      xmlns:org="http://midpoint.evolveum.com/xml/ns/public/common/org-3"
+      oid="7d5c2b0e-0000-4000-8000-000000000403">
+    <name>carol</name>
+    <givenName>Carol</givenName>
+    <familyName>Brown</familyName>
+    <fullName>Carol Brown</fullName>
+    <assignment>
+        <targetRef oid="7d5c2b0e-0000-4000-8000-000000000501" type="OrgType" relation="org:manager"/>
+    </assignment>
+</user>

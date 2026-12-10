@@ -14,11 +14,13 @@ STORE_ID = $(shell $(FGA_CLI) store list | jq -r '.stores[] | select(.name=="mid
 USER_NAME ?= anne
 ROLE_NAME ?= catalog-admin
 ORG_NAME ?=
+# The relation openfga-check checks on the org: member, or manager
+ORG_RELATION ?= member
 
 # What mp-assign and mp-unassign give to midpoint-cli: catalog-admin, or TwoGenIdentityLabs --org
 MIDPOINT_ASSIGNMENT = $(if $(ORG_NAME),$(ORG_NAME) --org,$(ROLE_NAME))
 # The relation and object openfga-check and reconcile use: assignee role:catalog-admin, or member organization:...
-OPENFGA_RELATION = $(if $(ORG_NAME),member organization:$(ORG_NAME),assignee role:$(ROLE_NAME))
+OPENFGA_RELATION = $(if $(ORG_NAME),$(ORG_RELATION) organization:$(ORG_NAME),assignee role:$(ROLE_NAME))
 
 .PHONY: up
 up: ## Start midPoint and OpenFGA with the connector release, and wait until midPoint is ready
@@ -53,7 +55,7 @@ openfga-tuples: ## List the tuples in OpenFGA
 	  | jq -r 'if length == 0 then "(no tuples)" else .[] | "\(.user) \(.relation) \(.object)" end'
 
 .PHONY: openfga-check
-openfga-check: ## Check in OpenFGA whether the user has the role or org: USER_NAME=anne ROLE_NAME=catalog-admin, or ORG_NAME=TwoGenIdentityLabs
+openfga-check: ## Check in OpenFGA whether the user has the role or org: USER_NAME=anne ROLE_NAME=catalog-admin, or ORG_NAME=TwoGenIdentityLabs [ORG_RELATION=manager]
 	@$(FGA_CLI) query check --store-id $(STORE_ID) user:$(USER_NAME) $(OPENFGA_RELATION) \
 	  | jq -r '"user:$(USER_NAME) $(OPENFGA_RELATION): \(if .allowed then "allowed" else "denied" end)"'
 
@@ -86,7 +88,11 @@ test: ## Smoke test against the running workshop: the README scenarios, checked 
 	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-editor | grep ': allowed'
 	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-viewer | grep ': allowed'
 	$(MAKE) -s openfga-check USER_NAME=bob ROLE_NAME=catalog-admin | grep ': denied'
-	@# Scenario 4: Anne leaves the catalog team
+	@# Scenario 4: Carol manages TwoGenIdentityLabs (assigned as manager when midPoint starts); Anne is only a member
+	$(MAKE) -s openfga-check USER_NAME=carol ORG_NAME=TwoGenIdentityLabs ORG_RELATION=manager | grep ': allowed'
+	$(MAKE) -s openfga-check USER_NAME=carol ORG_NAME=TwoGenIdentityLabs | grep ': allowed'
+	$(MAKE) -s openfga-check USER_NAME=anne ORG_NAME=TwoGenIdentityLabs ORG_RELATION=manager | grep ': denied'
+	@# Scenario 5: Anne leaves the catalog team
 	$(MAKE) -s mp-unassign USER_NAME=anne ROLE_NAME=catalog-viewer
 	$(MAKE) -s mp-unassign USER_NAME=anne ORG_NAME=TwoGenIdentityLabs
 	$(MAKE) -s openfga-check USER_NAME=anne ROLE_NAME=catalog-viewer | grep ': denied'
